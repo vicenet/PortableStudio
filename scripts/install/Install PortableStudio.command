@@ -17,8 +17,18 @@ if [ -L "$TARGET" ]; then
   echo "A development copy of PortableStudio is linked at $TARGET. Remove that link first."
   exit 1
 fi
+# The old version is only removed once the new one is complete.
+rm -rf "$TARGET.new"
+cp -R "$SRC" "$TARGET.new"
+# Versions before 0.4 kept the user's own templates in here: carry them over
+# (PortableStudio moves them to Documents on first start).
+for t in "$TARGET/templates"/*/; do
+  [ -d "$t" ] || continue
+  name="$(basename "$t")"
+  [ -e "$TARGET.new/templates/$name" ] || cp -R "$t" "$TARGET.new/templates/$name"
+done
 rm -rf "$TARGET"
-cp -R "$SRC" "$TARGET"
+mv "$TARGET.new" "$TARGET"
 xattr -dr com.apple.quarantine "$TARGET" 2>/dev/null || true
 
 # Unsigned extensions need debug mode on (CEP 9-12).

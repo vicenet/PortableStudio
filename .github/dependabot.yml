@@ -9,6 +9,11 @@ updates:
       dependencies:
         patterns: ['*']
         update-types: [minor, patch]
+      # All security fixes in one pull request: CI audits every dependency, so separate
+      # pull requests would each fail on the problems the others fix.
+      security:
+        applies-to: security-updates
+        patterns: ['*']
 
   - package-ecosystem: github-actions
     directory: /

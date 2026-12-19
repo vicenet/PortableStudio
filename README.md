@@ -104,12 +104,15 @@ ready to post.
 - **Logo construction grids.** Outlines, anchor points, bezier handles, circles, gridlines and clearspace
   on any vector logo.
 - **Colour palette tools.** Extract a palette from a logo, industry palettes, tints and shades, CMYK
-  conversion and WCAG contrast checks.
+  conversion, WCAG contrast checks and the closest readable text shade for each colour.
+- **Design tokens.** Export a brand as CSS variables, SCSS, a Tailwind CSS theme, design tokens JSON and Adobe
+  swatches (.ase) for web and app teams.
 - **Brand copy.** Headline, mission, values, tone of voice and carousel text from industry starter copy,
   or written by AI with your own Anthropic API key.
 - **Smart fitting.** PNG logos are trimmed and recoloured, long text shrinks to fit its box, and photos are
   cropped to their frames.
 - **Brand profiles and batch export.** Save every client once and generate many templates in one click.
+  Duplicate brands, or export and import them as files.
 - **Template packs.** Install `.zip` template packs, or publish and sell your own.
 - **Automation.** A local REST API and an **MCP server** for Claude Desktop and Claude Code.
 
@@ -143,9 +146,9 @@ it, building the Windows `.exe`, macOS `.pkg` and macOS zip. Pushing a `v*` tag 
 ```
 index.html, css/, js/   Panel UI (Adobe CEP: Chromium + Node.js)
 host/                   ExtendScript for Illustrator / Photoshop
-core/                   Shared Node modules: API, brands, packs, colour, copy
+core/                   Shared Node modules: API, brands, packs, colour, design tokens, copy
 builders/               Scripts that draw the starter templates
-templates/              Template library
+templates/              Built-in templates (yours are saved in Documents/PortableStudio/Templates)
 installer/              Windows (Inno Setup) and macOS (pkgbuild) installers
 mcp/server.js           MCP server
 ```

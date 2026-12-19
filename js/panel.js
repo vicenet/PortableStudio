@@ -25,6 +25,14 @@
     return div;
   }
 
+  function tryLog(fn, target = '#log') {
+    try {
+      fn();
+    } catch (e) {
+      log(target, esc(e.message), 'error');
+    }
+  }
+
   async function busy(button, fn, logTarget = '#log') {
     if (state.busy) return;
     state.busy = true;
@@ -48,8 +56,7 @@
   const industryName = (id) => (C.config.industries.find((i) => i.id === id) || { name: id }).name;
   const fileUrl = (p) => {
     if (!p || !Host.node('fs').existsSync(p)) return '';
-    const norm = p.replace(/\\/g, '/');
-    return encodeURI('file://' + (norm.startsWith('/') ? '' : '/') + norm) + '?v=' + Host.node('fs').statSync(p).mtimeMs;
+    return C.paths.fileUrl(p) + '?v=' + Host.node('fs').statSync(p).mtimeMs;
   };
   const basename = (p) => Host.node('path').basename(p);
   const folderLink = (dir) => `<button type="button" class="link" data-reveal="${esc(dir)}">Open folder</button>`;
@@ -89,6 +96,7 @@
       list.map((b) => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('');
     $('#brandSelect').value = state.brand.id && list.some((b) => b.id === state.brand.id) ? state.brand.id : '';
     $('#brandDelete').disabled = !$('#brandSelect').value;
+    $('#brandDuplicate').disabled = !$('#brandSelect').value;
   }
 
   function renderBrand() {
@@ -185,7 +193,7 @@
     // brand profiles
     $('#brandSelect').addEventListener('change', (e) => {
       const id = e.target.value;
-      setBrand(id ? C.brands.get(id) : { ...C.brands.defaultBrand(), designerName: state.brand.designerName, designerEmail: state.brand.designerEmail });
+      tryLog(() => setBrand(id ? C.brands.get(id) : { ...C.brands.defaultBrand(), designerName: state.brand.designerName, designerEmail: state.brand.designerEmail }));
     });
     $('#brandSave').addEventListener('click', () => {
       try {
@@ -204,6 +212,26 @@
       log('#log', 'Brand deleted.', 'ok');
     });
 
+    $('#brandDuplicate').addEventListener('click', () => tryLog(() => {
+      const copy = C.brands.duplicate($('#brandSelect').value);
+      setBrand(copy);
+      log('#log', `Created <b>${esc(copy.name)}</b>. Rename it above, then Save.`, 'ok');
+    }));
+    $('#brandExport').addEventListener('click', () => tryLog(() => {
+      if (!state.brand.name.trim()) throw new Error('Give the brand a name first.');
+      const dir = Host.chooseFolder('Choose where to save the brand');
+      if (!dir) return;
+      const file = C.brands.exportToFile(state.brand, dir);
+      log('#log', `Exported <code>${esc(basename(file))}</code>. Logos and photos are linked, not included.<br>${folderLink(dir)}`, 'ok');
+    }));
+    $('#brandImport').addEventListener('click', () => tryLog(() => {
+      const file = Host.chooseFile('Choose a brand file', ['json']);
+      if (!file) return;
+      const { brand, missing } = C.brands.importFromFile(file);
+      setBrand(brand);
+      log('#log', `Imported <b>${esc(brand.name)}</b>.` + missing.map((p) => `<br>⚠ Not on this computer: ${esc(p)}`).join(''), missing.length ? 'warn' : 'ok');
+    }));
+
     // colour helpers
     $('#extractColors').addEventListener('click', (e) => busy(e.currentTarget, extractColors));
     $('#industryPalette').addEventListener('click', () => {
@@ -215,6 +243,7 @@
     });
 
     // copy
+    $('#copySlides').innerHTML = Array.from({ length: 10 }, (_, i) => `<option${i === 4 ? ' selected' : ''}>${i + 1}</option>`).join('');
     $('#copyAi').addEventListener('click', (e) => busy(e.currentTarget, () => writeCopy('ai')));
     $('#copyIndustry').addEventListener('click', (e) => busy(e.currentTarget, () => writeCopy('industry')));
   }
@@ -243,14 +272,23 @@
     const logo = state.brand.logos.mark || state.brand.logos.full || state.brand.logos.type ||
       Host.chooseFile('Choose a logo to read colours from', ['svg', 'png', 'jpg', 'jpeg']);
     if (!logo) return;
+    const brand = state.brand;
     const res = await Studio.extractPalette({ imagePath: logo, count: 5 });
+    if (!sameBrand(brand, state.brand)) throw new Error(SWITCHED);
     for (const role of Object.keys(res.suggested)) setColor(role, res.suggested[role]);
     log('#log', 'Colours from logo: ' + res.palette.map((p) =>
       `<span class="chip" style="background:${esc(p.hex)}"></span>${esc(p.hex)} (${p.share}%)`).join(' '), 'ok');
   }
 
+  // Results that arrive after switching brands belong to the other one.
+  const SWITCHED = 'You switched to another brand while this was running, so nothing was changed. Please try again.';
+  // Saving replaces state.brand too (and gives a new brand its id), which is not a switch.
+  const sameBrand = (before, now) => before === now || (before.name.trim() === now.name && (!before.id || before.id === now.id));
+
   async function writeCopy(source) {
-    const copy = await Studio.writeCopy({ brand: state.brand, brief: $('#copyBrief').value.trim(), slides: 5, source });
+    const brand = state.brand;
+    const copy = await Studio.writeCopy({ brand, brief: $('#copyBrief').value.trim(), slides: Number($('#copySlides').value) || 5, source });
+    if (!sameBrand(brand, state.brand)) throw new Error(SWITCHED);
     state.brand.copy = { ...state.brand.copy, ...copy };
     renderBrand();
     $('#copyCard').open = true;
@@ -309,6 +347,7 @@
 
     input.addEventListener('focus', async () => {
       await loadFonts();
+      if (document.activeElement !== input) return; // left the field while fonts were loading
       input.select();
       render();
     });
@@ -474,6 +513,10 @@
   function reportGenerate(res) {
     for (const r of res.results) {
       if (r.cancelled) continue;
+      if (r.failed) {
+        log('#log', `<b>${esc(r.templateName)}</b> failed: ${esc(r.reason)}`, 'error');
+        continue;
+      }
       if (r.skipped) {
         log('#log', `Skipped <b>${esc(r.templateName)}</b>: ${esc(r.reason)}`, 'warn');
         continue;
@@ -505,6 +548,10 @@
       if (open) Host.revealFolder(res.outputDir);
     }, '#kitLog'));
     $('#refreshReport').addEventListener('click', renderColorReport);
+    $('#exportTokens').addEventListener('click', (e) => busy(e.currentTarget, async () => {
+      const res = await Studio.exportTokens({ brand: state.brand });
+      log('#kitLog', `Design tokens ready: ${res.files.map((f) => `<code>${esc(basename(f))}</code>`).join(' ')}<br>${folderLink(res.outputDir)}`, 'ok');
+    }, '#kitLog'));
 
     $('#gridCard').hidden = !isAi;
     $('#drawGrid').addEventListener('click', (e) => busy(e.currentTarget, async () => {
@@ -531,6 +578,7 @@
           <div class="hint">RGB ${r.rgb.r}, ${r.rgb.g}, ${r.rgb.b} · CMYK ${r.cmyk.c}, ${r.cmyk.m}, ${r.cmyk.y}, ${r.cmyk.k}</div>
           <div class="ramp">${r.tints.slice().reverse().map((t) => sw(t.hex)).join('')}${sw(r.hex)}${r.shades.map((t) => sw(t.hex)).join('')}</div>
           <div class="hint">On white ${r.contrast.white.ratio}:1 (${r.contrast.white.rating}) · On black ${r.contrast.black.ratio}:1 (${r.contrast.black.rating})</div>
+          <div class="hint">Readable as text: ${sw(r.textSafe.onWhite)} ${esc(r.textSafe.onWhite)} on white · ${sw(r.textSafe.onBlack)} ${esc(r.textSafe.onBlack)} on black</div>
         </div>`;
     }).join('');
     const pairs = report.pairs.map((p) => `<div>${esc(p.a)} / ${esc(p.b)}: <b>${p.ratio}:1</b> <span class="rating ${p.rating === 'Fail' ? 'bad' : ''}">${esc(p.rating)}</span></div>`).join('');
@@ -625,10 +673,21 @@
         <span class="thumb small">${t.thumbPath ? `<img src="${esc(fileUrl(t.thumbPath))}" alt="">` : ''}</span>
         <span class="info"><b>${esc(t.name)}</b><br><span class="hint">${esc(t.app)} · ${esc(categoryName(t.category))} · ${esc(t.industries.map(industryName).join(', '))}</span></span>
         ${t.app === Host.info.app ? '<button type="button" class="edit">Edit</button>' : ''}
+        ${t.builtin ? '' : '<button type="button" class="remove" title="Delete this template">×</button>'}
       </div>`).join('') : '<p class="hint">No templates yet.</p>';
     for (const row of $$('.lib-row', list)) {
       const edit = $('.edit', row);
-      if (edit) edit.addEventListener('click', () => Studio.openTemplate(row.dataset.id).catch((e) => log('#templatesLog', esc(e.message), 'error')));
+      const remove = $('.remove', row);
+      if (remove) remove.addEventListener('click', () => {
+        const t = all.find((x) => x.id === row.dataset.id);
+        if (!confirm(`Delete the template "${t.name}" from the library? Generated files are kept.`)) return;
+        tryLog(() => {
+          C.templates.remove(t.id);
+          refreshTemplates();
+          log('#templatesLog', `Deleted <b>${esc(t.name)}</b>.`, 'ok');
+        }, '#templatesLog');
+      });
+      if (edit) edit.addEventListener('click', () => Studio.openTemplate(row.dataset.id).then(refreshTemplates).catch((e) => log('#templatesLog', esc(e.message), 'error')));
     }
     $('#packTemplates').innerHTML = all.map((t) =>
       `<label class="check"><input type="checkbox" value="${esc(t.id)}"> ${esc(t.name)} <span class="hint">(${esc(t.app)})</span></label>`).join('') ||

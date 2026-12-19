@@ -72,8 +72,20 @@ function createZip(entries) {
   return Buffer.concat([...locals, ...centrals, end]);
 }
 
-// Buffer -> [{ name, data }]. Rejects unsafe paths; only stored/deflated entries are supported.
+const MAX_UNPACKED = 1024 * 1024 * 1024; // refuse zips that would unpack to more than 1 GB
+
+// Buffer -> [{ name, data }]. Rejects unsafe paths and damaged data; only stored/deflated
+// entries are supported.
 function readZip(buf) {
+  try {
+    return readEntries(buf);
+  } catch (e) {
+    if (e instanceof RangeError) throw new Error('Corrupt zip file.'); // offsets outside the file
+    throw e;
+  }
+}
+
+function readEntries(buf) {
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
     if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
@@ -82,10 +94,13 @@ function readZip(buf) {
   const count = buf.readUInt16LE(eocd + 10);
   let p = buf.readUInt32LE(eocd + 16);
   const out = [];
+  let unpacked = 0;
   for (let n = 0; n < count; n++) {
     if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error('Corrupt zip directory.');
     const method = buf.readUInt16LE(p + 10);
+    const crc = buf.readUInt32LE(p + 16);
     const compSize = buf.readUInt32LE(p + 20);
+    const size = buf.readUInt32LE(p + 24);
     const nameLen = buf.readUInt16LE(p + 28);
     const extraLen = buf.readUInt16LE(p + 30);
     const commentLen = buf.readUInt16LE(p + 32);
@@ -100,10 +115,16 @@ function readZip(buf) {
     const lExtraLen = buf.readUInt16LE(localOff + 28);
     const start = localOff + 30 + lNameLen + lExtraLen;
     const raw = buf.slice(start, start + compSize);
+    unpacked += size;
+    if (unpacked > MAX_UNPACKED) throw new Error('This zip is too large to unpack.');
+    if (method !== 0 && method !== 8) throw new Error(`Unsupported compression in ${name}`);
     let data;
-    if (method === 0) data = Buffer.from(raw);
-    else if (method === 8) data = zlib.inflateRawSync(raw);
-    else throw new Error(`Unsupported compression in ${name}`);
+    try {
+      data = method === 0 ? Buffer.from(raw) : zlib.inflateRawSync(raw, { maxOutputLength: Math.max(1, size) });
+    } catch {
+      throw new Error(`Damaged file in zip: ${name}`);
+    }
+    if (data.length !== size || crc32(data) !== crc) throw new Error(`Damaged file in zip: ${name}`);
     out.push({ name, data });
   }
   return out;

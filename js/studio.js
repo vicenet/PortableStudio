@@ -21,8 +21,14 @@ const Studio = (() => {
       license: Host.core('license'),
       packs: Host.core('packs'),
       ico: Host.core('ico'),
+      tokens: Host.core('tokens'),
     };
     core.config = core.templates.loadConfig();
+    try {
+      core.templates.migrateOld();
+    } catch (e) {
+      console.warn('Could not move older templates to the library', e);
+    }
     return core;
   }
 
@@ -30,16 +36,7 @@ const Studio = (() => {
   const path = () => Host.node('path');
   const app = () => Host.info.app;
 
-  function stamp() {
-    const d = new Date();
-    const p = (n) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-  }
-
-  function brandOutputDir(brand, label) {
-    const { paths, safeFileName, ensureDir } = core.paths;
-    return ensureDir(path().join(paths.output(), safeFileName(brand.name), `${stamp()} - ${safeFileName(label)}`));
-  }
+  const brandOutputDir = (brand, label) => core.paths.brandOutputDir(brand.name, label);
 
   function industryName(id) {
     const i = core.config.industries.find((x) => x.id === id);
@@ -65,8 +62,7 @@ const Studio = (() => {
       const img = new Image();
       img.onload = () => resolve(img);
       img.onerror = () => reject(new Error('Could not read image: ' + file));
-      const norm = file.replace(/\\/g, '/');
-      img.src = encodeURI('file://' + (norm.startsWith('/') ? '' : '/') + norm);
+      img.src = core.paths.fileUrl(file);
     });
   }
 
@@ -203,24 +199,28 @@ const Studio = (() => {
   // Copies raster logos and photos into <dir>/Links and points the brand at those copies,
   // so generated .ai files link to images next to them (like Illustrator's Package)
   // instead of embedding them - much faster and lighter for big photos.
+  // The name includes a hash of the content: "Update open document" compares paths to find
+  // what changed, so a different image must never reuse the old one's path.
   function linkAssets(brand, dir) {
     const b = JSON.parse(JSON.stringify(brand));
     const linksDir = core.paths.ensureDir(path().join(dir, 'Links'));
+    const link = (src, name, ext) => {
+      const hash = Host.node('crypto').createHash('sha1').update(fs().readFileSync(src)).digest('hex').slice(0, 8);
+      const dest = path().join(linksDir, `${name}-${hash}${ext}`);
+      if (!fs().existsSync(dest)) fs().copyFileSync(src, dest);
+      return dest;
+    };
     for (const group of ['logos', 'images']) {
       for (const k of Object.keys(b[group] || {})) {
         const src = b[group][k];
         if (!src || !RASTER.test(src) || !fs().existsSync(src)) continue;
         const prefix = group === 'logos' ? 'logo' : 'image';
-        const dest = path().join(linksDir, `${prefix}-${k}${path().extname(src).toLowerCase()}`);
-        fs().copyFileSync(src, dest);
-        b[group][k] = dest;
+        b[group][k] = link(src, `${prefix}-${k}`, path().extname(src).toLowerCase());
       }
     }
     for (const k of Object.keys(b.logoVariants || {})) {
       for (const name of Object.keys(b.logoVariants[k])) {
-        const dest = path().join(linksDir, `logo-${k}-${name}.png`);
-        fs().copyFileSync(b.logoVariants[k][name], dest);
-        b.logoVariants[k][name] = dest;
+        b.logoVariants[k][name] = link(b.logoVariants[k][name], `logo-${k}-${name}`, '.png');
       }
     }
     return b;
@@ -233,14 +233,27 @@ const Studio = (() => {
 
   // ---- generate (one or many templates) ----
   // shouldCancel() is checked between templates: a template that has started always finishes.
+  // A template that fails is reported with failed: true and the rest still run; if nothing at all
+  // could be generated, the first error is thrown.
   async function generate({ brand, templateIds, exportPages = false, pageWidth = 0, onProgress, shouldCancel }) {
     core.license.requireLicense();
     const b = requireBrandName(core.brands.normalize(brand));
     if (!templateIds || !templateIds.length) throw new Error('Choose at least one template.');
     const hostBrand = forHost(await prepareAssets(b));
     const results = [];
+    let firstError = null;
+    const fail = (id, name, e) => {
+      firstError = firstError || e;
+      results.push({ templateId: id, templateName: name, skipped: true, failed: true, reason: e.message });
+    };
     for (const id of templateIds) {
-      const t = core.templates.get(id);
+      let t;
+      try {
+        t = core.templates.get(id);
+      } catch (e) {
+        fail(id, id, e);
+        continue;
+      }
       if (shouldCancel && shouldCancel()) {
         results.push({ templateId: id, templateName: t.name, skipped: true, cancelled: true, reason: 'Cancelled.' });
         continue;
@@ -250,22 +263,31 @@ const Studio = (() => {
         continue;
       }
       if (onProgress) onProgress(t, results.length, templateIds.length);
-      const dir = brandOutputDir(b, t.name);
-      const base = core.paths.safeFileName(`${b.name} - ${t.name}`);
-      const work = path().join(dir, base + path().extname(t.filePath));
-      fs().copyFileSync(t.filePath, work);
-      const arg = { workFile: work, brand: linkAssets(hostBrand, dir), templateId: t.id, templateName: t.name };
-      if (app() === 'illustrator') arg.pdfFile = path().join(dir, base + '.pdf');
-      else arg.pngFile = path().join(dir, base + '.png');
-      if (exportPages || t.category === 'social-carousel') {
-        arg.pagesDir = path().join(dir, 'Pages');
-        arg.pagesBase = core.paths.slugify(`${b.name}-${t.name}`) || 'page';
-        arg.pageWidth = pageWidth;
+      try {
+        results.push(await generateOne(t, b, hostBrand, { exportPages, pageWidth }));
+      } catch (e) {
+        fail(id, t.name, e);
       }
-      const res = await queued(() => Host.call('applyTemplate', arg));
-      results.push({ templateId: id, templateName: t.name, outputDir: dir, outputs: res.outputs, report: res.report });
     }
+    if (firstError && results.every((r) => r.skipped)) throw firstError;
     return { brand: b.name, results };
+  }
+
+  async function generateOne(t, b, hostBrand, { exportPages, pageWidth }) {
+    const dir = brandOutputDir(b, t.name);
+    const base = core.paths.safeFileName(`${b.name} - ${t.name}`);
+    const work = path().join(dir, base + path().extname(t.filePath));
+    fs().copyFileSync(t.filePath, work);
+    const arg = { workFile: work, brand: linkAssets(hostBrand, dir), templateId: t.id, templateName: t.name };
+    if (app() === 'illustrator') arg.pdfFile = path().join(dir, base + '.pdf');
+    else arg.pngFile = path().join(dir, base + '.png');
+    if (exportPages || t.category === 'social-carousel') {
+      arg.pagesDir = path().join(dir, 'Pages');
+      arg.pagesBase = core.paths.slugify(`${b.name}-${t.name}`) || 'page';
+      arg.pageWidth = pageWidth;
+    }
+    const res = await queued(() => Host.call('applyTemplate', arg));
+    return { templateId: t.id, templateName: t.name, outputDir: dir, outputs: res.outputs, report: res.report };
   }
 
   // ---- logo export kit (Illustrator) ----
@@ -284,6 +306,12 @@ const Studio = (() => {
     return { outputDir: dir, ...res };
   }
 
+  // ---- design tokens (either app) ----
+  async function exportTokens({ brand }) {
+    core.license.requireLicense();
+    return core.tokens.exportTokens({ brand: requireBrandName(core.brands.normalize(brand)) });
+  }
+
   // ---- colour ----
   function loadImagePixels(file, maxSide = 200) {
     return new Promise((resolve, reject) => {
@@ -300,8 +328,7 @@ const Studio = (() => {
         resolve(ctx.getImageData(0, 0, w, h).data);
       };
       img.onerror = () => reject(new Error('Could not read that image. Use SVG, PNG or JPG for colour extraction.'));
-      const norm = file.replace(/\\/g, '/');
-      img.src = encodeURI('file://' + (norm.startsWith('/') ? '' : '/') + norm);
+      img.src = core.paths.fileUrl(file);
     });
   }
 
@@ -333,6 +360,9 @@ const Studio = (() => {
     if (!fields.name) throw new Error('Give the template a name.');
     await queued(() => Host.call('saveActive'));
     const scan = await queued(() => Host.call('scanActiveDocument'));
+    if (scan.app === 'illustrator' && !/\.ai$/i.test(scan.file || '')) {
+      throw new Error('Save the document as an Illustrator file (.ai) first, then add it.');
+    }
     const slot = core.templates.createSlot(fields.name, scan.ext);
     try {
       await queued(() => Host.call('exportThumbnail', { file: slot.thumb, width: 600 }));
@@ -391,17 +421,22 @@ const Studio = (() => {
     if (app() !== 'illustrator') throw new Error('Starter templates are built in Illustrator.');
     const s = STARTERS.find((x) => x.id === id);
     if (!s) throw new Error(`Unknown starter template: ${id}`);
-    fs().rmSync(path().join(core.paths.paths.templates(), s.id), { recursive: true, force: true });
+    // Built next to the old copy, which is only replaced once the new one is complete.
     const slot = core.templates.createSlot(s.id, '.ai');
     const fwd = (x) => x.split('\\').join('/');
     const build = JSON.stringify({ file: fwd(slot.file), thumb: fwd(slot.thumb), root: Host.info.root });
     const script = `$.global.PS_BUILD = ${build}; $.evalFile(File(${JSON.stringify(`${Host.info.root}/builders/${s.builder}.jsx`)}));`;
     try {
-      const out = await queued(() => new Promise((resolve) => window.__adobe_cep__.evalScript(script, resolve)));
+      const out = await queued(() => Host.evalRaw(script));
       if (!/^built/.test(out)) throw new Error(`Template build failed: ${out}`);
       const scan = await queued(() => Host.call('scanActiveDocument'));
-      await queued(() => new Promise((resolve) => window.__adobe_cep__.evalScript('app.activeDocument.close(SaveOptions.DONOTSAVECHANGES)', resolve)));
-      const meta = core.templates.writeMeta(slot, { name: s.name, category: s.category, industries: ['general'], description: s.description, author: 'PortableStudio' }, scan);
+      await queued(() => Host.evalRaw('app.activeDocument.close(SaveOptions.DONOTSAVECHANGES)'));
+      const meta = core.templates.writeMeta({ ...slot, id: s.id }, { name: s.name, category: s.category, industries: ['general'], description: s.description, author: 'PortableStudio' }, scan);
+      const dest = path().join(core.paths.paths.templates(), s.id);
+      if (slot.dir !== dest) {
+        fs().rmSync(dest, { recursive: true, force: true });
+        fs().renameSync(slot.dir, dest);
+      }
       return meta;
     } catch (e) {
       core.templates.removeSlot(slot);
@@ -429,7 +464,7 @@ const Studio = (() => {
   }
 
   const scanActiveDocument = () => queued(() => Host.call('scanActiveDocument'));
-  const openTemplate = (id) => queued(() => Host.call('openFile', { file: core.templates.get(id).filePath }));
+  const openTemplate = (id) => queued(() => Host.call('openFile', { file: core.templates.editable(id).filePath }));
   const listFonts = () => queued(() => Host.call('listFonts'));
 
   function status() {
@@ -443,7 +478,7 @@ const Studio = (() => {
   }
 
   return {
-    init, get core() { return core; }, listTemplates, generate, logoKit, extractPalette, paletteReport,
+    init, get core() { return core; }, listTemplates, generate, logoKit, exportTokens, extractPalette, paletteReport,
     industryPalettes, writeCopy, registerActiveDocument, createSample, scanActiveDocument, openTemplate,
     listFonts, status, updateOpenDocument, activeDocumentInfo, notify, prepareAssets, sampleBrand, STARTERS, buildStarter, logoGrid,
   };

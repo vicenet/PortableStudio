@@ -43,8 +43,21 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdi
 Source: "PortableStudio.ico"; DestDir: "{app}"; DestName: "installer-icon.ico"; Flags: ignoreversion
 
 [InstallDelete]
-; Remove files from older versions before copying the new ones.
-Type: filesandordirs; Name: "{app}\*"
+; Remove program files from older versions before copying the new ones. Never the templates folder:
+; versions before 0.4 kept the user's own templates there (PortableStudio moves them on first start).
+Type: filesandordirs; Name: "{app}\CSXS"
+Type: filesandordirs; Name: "{app}\META-INF"
+Type: filesandordirs; Name: "{app}\assets"
+Type: filesandordirs; Name: "{app}\builders"
+Type: filesandordirs; Name: "{app}\config"
+Type: filesandordirs; Name: "{app}\core"
+Type: filesandordirs; Name: "{app}\css"
+Type: filesandordirs; Name: "{app}\docs"
+Type: filesandordirs; Name: "{app}\host"
+Type: filesandordirs; Name: "{app}\icons"
+Type: filesandordirs; Name: "{app}\js"
+Type: filesandordirs; Name: "{app}\mcp"
+Type: filesandordirs; Name: "{app}\vendor"
 
 [Registry]
 ; Lets Adobe load the extension (also Adobe's workaround for blank signed panels). CEP 9-12.

@@ -21,6 +21,7 @@ const EXPECTED_TOOLS = [
   'status', 'list_industries', 'list_templates', 'list_brands', 'get_brand', 'save_brand',
   'delete_brand', 'write_brand_copy', 'color_report', 'extract_palette_from_logo', 'generate',
   'export_logo_kit', 'draw_logo_grid', 'list_template_packs', 'install_template_pack',
+  'duplicate_brand', 'export_design_tokens',
 ];
 
 // Fake local API: records each call and answers like a connected panel.
@@ -136,6 +137,35 @@ test('save_brand creates a brand, then updates only the fields given', async () 
   const updated = await call('save_brand', { id: brandId, name: 'Saffron Kitchen', tagline: 'Spice, slowly' });
   assert.equal(updated.tagline, 'Spice, slowly');
   assert.equal(updated.colors.primary, '#E4572E');
+});
+
+test('save_brand updates without a name, and stores photos and copy', async () => {
+  const b = await call('save_brand', { id: brandId, images: { photo1: '/cafe.jpg' }, copy: { headline: 'Mine' } });
+  assert.equal(b.name, 'Saffron Kitchen');
+  assert.equal(b.images.photo1, '/cafe.jpg');
+  assert.equal(b.copy.headline, 'Mine');
+  assert.match((await call('save_brand', { tagline: 'No name' })).error, /needs a name/);
+});
+
+test('duplicate_brand makes a separate profile', async () => {
+  const d = await call('duplicate_brand', { id: brandId, name: 'Saffron Express' });
+  assert.equal(d.id, 'saffron-express');
+  assert.equal(d.images.photo1, '/cafe.jpg');
+  await call('delete_brand', { id: d.id });
+  assert.equal((await call('get_brand', { id: brandId })).name, 'Saffron Kitchen');
+});
+
+test('export_design_tokens works with no Adobe app open', async () => {
+  apiCalls.length = 0;
+  const r = await call('export_design_tokens', { brandId });
+  assert.match(r.css, /--color-primary: #E4572E;/);
+  assert.ok(r.files.every((f) => fs.existsSync(f)));
+  assert.equal(apiCalls.length, 0);
+});
+
+test('write_brand_copy refuses to save onto an unsaved brand', async () => {
+  const r = await call('write_brand_copy', { brand: { name: 'Nobody' }, source: 'industry', save: true });
+  assert.match(r.error, /saved brand/);
 });
 
 test('list_brands and get_brand read the saved brand', async () => {

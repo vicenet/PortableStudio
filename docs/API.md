@@ -29,12 +29,14 @@ can't use it. Responses are `{"ok": true, "data": …}` or `{"ok": false, "error
 | `GET /brands/:id` | | One brand |
 | `POST /brands` | brand object | Create a brand (or overwrite, when `id` is given) |
 | `PUT /brands/:id` | partial brand | Update only the fields you send |
+| `POST /brands/:id/duplicate` | `{name?}` | Copy a brand to a new profile |
 | `DELETE /brands/:id` | | Delete a saved brand |
 | `POST /generate` | `{brandId \| brand, templateIds[], exportPages?, pageWidth?}` | Fill templates. Returns output folders and a report per template |
 | `POST /logo-kit` | `{brandId \| brand}` | Logo files, favicons and social images (Illustrator only) |
+| `POST /tokens` | `{brandId \| brand}` | Design tokens as CSS, SCSS, Tailwind, JSON and .ase files. Returns the folder and the CSS |
 | `POST /palette/extract` | `{imagePath, count?}` | Main colours of an image plus suggested roles |
-| `POST /palette/report` | `{colors}` or `{brandId}` | Tints, shades, CMYK and WCAG contrast |
-| `POST /copy` | `{brandId \| brand, source: "ai"\|"industry", brief?, slides?, save?}` | Write brand copy |
+| `POST /palette/report` | `{colors}` or `{brandId}` | Tints, shades, CMYK, WCAG contrast and the closest shades readable as text |
+| `POST /copy` | `{brandId \| brand, source: "ai"\|"industry", brief?, slides?, save?}` | Write brand copy. `save` needs a saved brand |
 | `GET /packs` | `?catalogUrl=` | Template packs in the catalog |
 | `POST /packs/install` | `{packId, catalogUrl?, overwrite?}` | Install a pack |
 | `GET /license` | | License status |
@@ -42,6 +44,9 @@ can't use it. Responses are `{"ok": true, "data": …}` or `{"ok": false, "error
 `generate` and `logo-kit` run inside the Adobe app and can take a minute or more, so allow for long
 response times. Templates for the other app are skipped and reported; the MCP server sends each template
 to the right app automatically.
+
+A template that fails is returned with `"failed": true` and a `reason`, and the others still run. The request
+itself only fails when nothing could be generated.
 
 ## Example
 

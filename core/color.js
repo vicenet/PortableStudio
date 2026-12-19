@@ -59,10 +59,25 @@ function luminance({ r, g, b }) {
   return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b);
 }
 
-function contrastRatio(hexA, hexB) {
+function exactRatio(hexA, hexB) {
   const la = luminance(hexToRgb(hexA)), lb = luminance(hexToRgb(hexB));
   const [hi, lo] = la > lb ? [la, lb] : [lb, la];
-  return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+// Rounded for display. Ratings use the exact ratio: WCAG doesn't let 4.499 pass as 4.5.
+const contrastRatio = (hexA, hexB) => Math.round(exactRatio(hexA, hexB) * 100) / 100;
+const rateContrast = (hexA, hexB) => ({ ratio: contrastRatio(hexA, hexB), rating: wcag(exactRatio(hexA, hexB)) });
+
+// The closest shade (or tint) of `hex` that is readable as normal text on `background` (WCAG AA).
+function readableOn(hex, background, target = 4.5) {
+  const rgb = hexToRgb(hex);
+  const toward = luminance(hexToRgb(background)) > 0.18 ? BLACK : WHITE;
+  for (let t = 0; t <= 100; t++) {
+    const candidate = rgbToHex(mix(rgb, toward, t / 100));
+    if (exactRatio(candidate, background) >= target) return candidate;
+  }
+  return rgbToHex(toward);
 }
 
 // WCAG 2.x levels for normal text (large text needs only 3:1 for AA).
@@ -75,17 +90,15 @@ function wcag(ratio) {
 
 function describe(hex) {
   const rgb = hexToRgb(hex);
-  const onWhite = contrastRatio(hex, '#FFFFFF');
-  const onBlack = contrastRatio(hex, '#000000');
+  const white = rateContrast(hex, '#FFFFFF');
+  const black = rateContrast(hex, '#000000');
   return {
     hex: rgbToHex(rgb),
     rgb,
     cmyk: rgbToCmyk(rgb),
-    contrast: {
-      white: { ratio: onWhite, rating: wcag(onWhite) },
-      black: { ratio: onBlack, rating: wcag(onBlack) },
-    },
-    bestText: onWhite >= onBlack ? '#FFFFFF' : '#000000',
+    contrast: { white, black },
+    textSafe: { onWhite: readableOn(hex, '#FFFFFF'), onBlack: readableOn(hex, '#000000') },
+    bestText: white.ratio >= black.ratio ? '#FFFFFF' : '#000000',
     ...tintsAndShades(hex),
   };
 }
@@ -97,8 +110,7 @@ function paletteReport(colors) {
   for (const r of roles) report.roles[r] = describe(colors[r]);
   for (let i = 0; i < roles.length; i++) {
     for (let j = i + 1; j < roles.length; j++) {
-      const ratio = contrastRatio(colors[roles[i]], colors[roles[j]]);
-      report.pairs.push({ a: roles[i], b: roles[j], ratio, rating: wcag(ratio) });
+      report.pairs.push({ a: roles[i], b: roles[j], ...rateContrast(colors[roles[i]], colors[roles[j]]) });
     }
   }
   return report;
@@ -193,6 +205,6 @@ function suggestRoles(palette) {
 }
 
 module.exports = {
-  hexToRgb, rgbToHex, rgbToCmyk, rgbToHsl, tintsAndShades, contrastRatio, wcag,
+  hexToRgb, rgbToHex, rgbToCmyk, rgbToHsl, tintsAndShades, contrastRatio, wcag, readableOn,
   describe, paletteReport, extractPalette, suggestRoles,
 };

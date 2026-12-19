@@ -90,8 +90,10 @@ Give the template the type **Social Carousel** and every slide is exported as it
 3. Fix any warnings it shows (e.g. "Swatch Primary must be a Global swatch").
 4. Enter a name, type and industries, then click **Add to library**.
 
-This copies your file into `templates/<name>/` with a thumbnail and a `template.json`. Clicking **Edit**
-in the library opens the template copy so you can change it later. Re-save it there and it's updated.
+This copies your file into `Documents/PortableStudio/Templates/<name>/` with a thumbnail and a `template.json`.
+Updating PortableStudio never touches that folder. Clicking **Edit** in the library opens the template copy so you
+can change it later. Re-save it there and it's updated. Editing a built-in template edits your own copy of it;
+delete that copy to get the original back.
 
 Tip: **Create sample template** builds a small, fully tagged example. Open its Layers panel to see the
 conventions in practice.

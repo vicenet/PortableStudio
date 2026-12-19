@@ -117,6 +117,19 @@
         return v === null || v === undefined ? '' : String(v);
     }
 
+    // Typed copy has \n line breaks; Illustrator and Photoshop use \r and report text back that way.
+    function para(v) {
+        return str(v).replace(/\r\n|\n/g, '\r');
+    }
+
+    // Values for updating a document: a tag without a new value keeps the text it already shows.
+    B.mergeValues = function (prev, next) {
+        var out = {}, k;
+        for (k in prev) if (B.has(prev, k)) out[k] = prev[k];
+        for (k in next) if (B.has(next, k)) out[k] = next[k];
+        return out;
+    };
+
     // Turns the brand object sent by the panel into a flat { 'tag.key': 'text' } map.
     B.buildValues = function (brand, now) {
         var b = brand || {};
@@ -159,7 +172,7 @@
         if (!copy) return;
         var fields = ['headline', 'subheadline', 'about', 'mission', 'voice', 'cta'];
         for (var i = 0; i < fields.length; i++) {
-            if (copy[fields[i]]) v['copy.' + fields[i]] = str(copy[fields[i]]);
+            if (copy[fields[i]]) v['copy.' + fields[i]] = para(copy[fields[i]]);
         }
         var values = copy.values || [];
         if (values.length) {
@@ -169,8 +182,8 @@
         }
         var slides = copy.slides || [];
         for (var s = 0; s < slides.length; s++) {
-            v['copy.slide' + (s + 1) + '.title'] = str(slides[s].title);
-            v['copy.slide' + (s + 1) + '.body'] = str(slides[s].body);
+            v['copy.slide' + (s + 1) + '.title'] = para(slides[s].title);
+            v['copy.slide' + (s + 1) + '.body'] = para(slides[s].body);
         }
     }
 

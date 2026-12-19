@@ -13,8 +13,12 @@ const DEFAULTS = {
   license: { key: '', instanceId: '', status: 'none', lastValidated: null, expiresAt: null },
 };
 
+// Models the panel used to offer, and what replaces them.
+const REPLACED_MODELS = { 'claude-haiku-4-5': 'claude-haiku-5-5' };
+
 function load() {
-  const saved = readJson(paths.settingsFile(), {});
+  const saved = { ...readJson(paths.settingsFile(), {}) };
+  if (REPLACED_MODELS[saved.aiModel]) saved.aiModel = REPLACED_MODELS[saved.aiModel];
   return { ...DEFAULTS, ...saved, license: { ...DEFAULTS.license, ...(saved.license || {}) } };
 }
 

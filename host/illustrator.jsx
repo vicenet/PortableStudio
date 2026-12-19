@@ -529,6 +529,21 @@
         return out;
     }
 
+    // A style that doesn't set a font itself: the font of the first paragraph that uses the style.
+    function fontUsedBy(doc, role) {
+        for (var i = 0; i < doc.textFrames.length; i++) {
+            try {
+                var paras = doc.textFrames[i].paragraphs;
+                for (var p = 0; p < paras.length; p++) {
+                    if (paras[p].length === 0 || String(paras[p].paragraphStyles[0].name).toLowerCase() !== role) continue;
+                    var font = paras[p].characters[0].characterAttributes.textFont;
+                    return font.family + ' ' + font.style;
+                }
+            } catch (e) { /* locked or empty frame */ }
+        }
+        return null;
+    }
+
     function applyBrand(doc, brand, prevData, report, force) {
         var values = B.buildValues(brand);
         var fonts;
@@ -544,7 +559,12 @@
                     if (String(st.name).toLowerCase() !== B.FONT_ROLES[r]) continue;
                     try { values[fk] = st.characterAttributes.textFont.family + ' ' + st.characterAttributes.textFont.style; } catch (eF) { /* unset */ }
                 }
+                if (!B.has(values, fk)) {
+                    var used = fontUsedBy(doc, B.FONT_ROLES[r]);
+                    if (used) values[fk] = used;
+                }
             }
+            if (prevData && prevData.values) values = B.mergeValues(prevData.values, values);
             replaceText(doc, values, prevData ? prevData.values : null, report, force);
             placeAssets(doc, brand, prevData ? prevData.assets : null, report, force);
         });
@@ -833,7 +853,7 @@
     // Draws construction overlays for `items` into `container` (a layer or group).
     // opts: { outlines, anchors, handles, gridlines, circles, clearspace, color }
     function drawGrid(container, items, opts) {
-        var color = solidRgb(opts.color || '#1E90FF');
+        var color = solidRgb(B.normalizeHex(opts.color) || '#1E90FF');
         var white = solidRgb('#FFFFFF');
         var paths = [];
         for (var i = 0; i < items.length; i++) collectPaths(items[i], paths);
@@ -1020,10 +1040,20 @@
         doc.exportFile(new File(path), ExportType.SVG, o);
     }
 
+    // Places a file in a temporary document, closing that document again if the file can't be read.
+    function importOrClose(doc, file) {
+        try {
+            return importArt(doc, file).item;
+        } catch (e) {
+            doc.close(SaveOptions.DONOTSAVECHANGES);
+            throw new Error('Could not open ' + decodeURI(file.name) + ': ' + e.message);
+        }
+    }
+
     // A new document holding just the artwork, artboard trimmed to it.
     function logoDocument(file, color) {
         var doc = app.documents.add(DocumentColorSpace.RGB, 1000, 1000);
-        var art = importArt(doc, file).item;
+        var art = importOrClose(doc, file);
         var recolored = true;
         if (color) recolored = recolor(art, color);
         var b = art.visibleBounds;
@@ -1041,7 +1071,7 @@
             bg.filled = true;
             bg.fillColor = solidRgb(bgHex);
         }
-        var art = importArt(doc, file).item;
+        var art = importOrClose(doc, file);
         if (logoColor) recolor(art, logoColor);
         var bw = w * fill, bh = h * fill;
         var cx = (ab[0] + ab[2]) / 2, cy = (ab[1] + ab[3]) / 2;
