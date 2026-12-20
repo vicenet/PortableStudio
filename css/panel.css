@@ -195,8 +195,9 @@ code {
 }
 
 /* ---- v0.2 additions ---- */
-.brandbar { display: flex; gap: 6px; align-items: center; }
+.brandbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .brandbar select { flex: 1; min-width: 0; }
+.brand-links { flex-basis: 100%; display: flex; gap: 14px; }
 
 .actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .row.tight { gap: 4px; margin-top: 3px; }
@@ -222,6 +223,7 @@ label.check { margin: 6px 0 0; }
 .ramp { display: flex; height: 22px; margin: 5px 0; border-radius: 3px; overflow: hidden; }
 .ramp .sw { flex: 1; }
 .sw { display: inline-block; }
+.hint .sw { width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; }
 .report-pairs { border-top: 1px solid var(--border); padding-top: 8px; display: grid; gap: 3px; }
 .rating { color: var(--ok); }
 .rating.bad { color: var(--error); }

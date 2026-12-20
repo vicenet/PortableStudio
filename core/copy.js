@@ -103,13 +103,16 @@ async function generateCopy(brand, { brief = '', slides = 5, client } = {}) {
     dangerouslyAllowBrowser: typeof window !== 'undefined',
   });
 
+  const model = s.aiModel || MODEL_DEFAULT;
+  // Server-side fallbacks retry a declined request on another model. Haiku has none.
+  const fallback = /haiku/.test(model) ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' };
+
   let response;
   try {
     response = await api.beta.messages.create({
-      model: s.aiModel || MODEL_DEFAULT,
+      model,
       max_tokens: 16000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
+      ...fallback,
       output_config: { effort: 'medium', format: { type: 'json_schema', schema: COPY_SCHEMA } },
       system: SYSTEM_PROMPT,
       messages: [{ role: 'user', content: buildPrompt(brand, { brief, slides }) }],

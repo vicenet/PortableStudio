@@ -1,6 +1,6 @@
 {
   "name": "portablestudio",
-  "version": "0.3.4",
+  "version": "0.4.0",
   "private": true,
   "description": "Open-source brand template engine for Adobe Illustrator and Photoshop: tagged templates, logo kits, logo grids, AI copy, a local API and an MCP server.",
   "scripts": {
@@ -12,8 +12,8 @@
     "node": ">=18"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.133.0",
-    "@modelcontextprotocol/sdk": "^1.32.1",
+    "@anthropic-ai/sdk": "^1.23.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "zod": "^4.6.7"
   },
   "license": "GPL-3.0-only",

@@ -16,13 +16,27 @@ if (Test-Path $target) {
     if ($item.LinkType) {
         throw "A development copy of PortableStudio is linked at $target. Remove that link first."
     }
-    Remove-Item -Recurse -Force $target
 }
 
 # A .zxp is a zip archive: unpack it straight into Adobe's per-user extensions folder.
-New-Item -ItemType Directory -Force $target | Out-Null
+# The old version is only removed once the new one is complete.
+$fresh = "$target.new"
+if (Test-Path $fresh) { Remove-Item -Recurse -Force $fresh }
+New-Item -ItemType Directory -Force $fresh | Out-Null
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-[System.IO.Compression.ZipFile]::ExtractToDirectory($zxp.FullName, $target)
+[System.IO.Compression.ZipFile]::ExtractToDirectory($zxp.FullName, $fresh)
+
+if (Test-Path $target) {
+    # Versions before 0.4 kept the user's own templates in here: carry them over
+    # (PortableStudio moves them to Documents on first start).
+    if (Test-Path "$target\templates") {
+        foreach ($t in Get-ChildItem "$target\templates" -Directory) {
+            if (-not (Test-Path "$fresh\templates\$($t.Name)")) { Copy-Item -Recurse $t.FullName "$fresh\templates\$($t.Name)" }
+        }
+    }
+    Remove-Item -Recurse -Force $target
+}
+Move-Item $fresh $target
 
 # Adobe's workaround for signed ZXPs showing blank panels (and needed for CEP 9-12 generally).
 foreach ($v in 9..12) {

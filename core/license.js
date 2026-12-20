@@ -44,7 +44,8 @@ async function validate(post = http.postForm) {
   const lic = settings.load().license;
   if (!lic.key) return status();
   const res = await post(`${API}/validate`, { license_key: lic.key, instance_id: lic.instanceId || '' });
-  if (res.status >= 500 || !res.json) throw new Error('License server unavailable');
+  // Anything without a verdict (rate limit, outage) must not cancel a working license.
+  if (res.status >= 500 || !res.json || typeof res.json.valid !== 'boolean') throw new Error('License server unavailable');
   checkProduct(res.json.meta, cfg);
   const lk = res.json.license_key || {};
   settings.update({

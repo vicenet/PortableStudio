@@ -37,6 +37,11 @@
       <select id="brandSelect" title="Saved brands"></select>
       <button type="button" id="brandSave" class="primary">Save</button>
       <button type="button" id="brandDelete" title="Delete this saved brand">Delete</button>
+      <div class="brand-links">
+        <button type="button" id="brandDuplicate" class="link" title="Copy this saved brand to a new one">Duplicate</button>
+        <button type="button" id="brandImport" class="link" title="Add a brand from a .json file">Import…</button>
+        <button type="button" id="brandExport" class="link" title="Save this brand as a .json file">Export…</button>
+      </div>
     </div>
 
     <details class="card" open>
@@ -101,6 +106,7 @@
     <details class="card" id="copyCard">
       <summary>Brand copy</summary>
       <label>Brief for AI <textarea id="copyBrief" rows="2" placeholder="Audience, positioning, tone… (optional)"></textarea></label>
+      <label>Carousel slides for AI to write <select id="copySlides"></select></label>
       <div class="actions">
         <button type="button" id="copyAi" class="primary">Write with AI</button>
         <button type="button" id="copyIndustry">Use industry copy</button>
@@ -163,6 +169,12 @@
         Plus favicons (with favicon.ico) and social images: profile picture, Open Graph, X and LinkedIn banners.</p>
       <button type="button" id="logoKit" class="primary">Export logo kit</button>
       <p class="hint" id="logoKitNote"></p>
+    </div>
+    <div class="card">
+      <div class="card-title">Design tokens</div>
+      <p class="hint">Brand colours (with tints, shades and readable text versions) and fonts for web and app teams: CSS, SCSS,
+        Tailwind and JSON, plus Adobe swatches (.ase).</p>
+      <button type="button" id="exportTokens" class="primary">Export design tokens</button>
     </div>
     <div class="card">
       <div class="card-title">Colour report <button type="button" id="refreshReport" class="link">Refresh</button></div>
@@ -256,7 +268,7 @@
         <select id="aiModel">
           <option value="claude-opus-5-5">Claude Opus 5.5 (best)</option>
           <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (faster, cheaper)</option>
-          <option value="claude-haiku-4-5">Claude Haiku 4.5 (fastest)</option>
+          <option value="claude-haiku-5-5">Claude Haiku 5.5 (fastest, cheapest)</option>
         </select>
       </label>
       <button type="button" id="saveAi" class="primary">Save</button>

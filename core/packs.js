@@ -21,9 +21,25 @@ const http = require('./http');
 const templates = require('./templates');
 const { createZip, readZip } = require('./zip');
 
-const ALLOWED_EXT = ['.ai', '.psd', '.png', '.jpg', '.jpeg'];
+const ALLOWED_EXT = ['.ai', '.psd', '.psb', '.png', '.jpg', '.jpeg'];
 
 const toUrl = (urlOrPath) => (/^[a-z]+:\/\//i.test(urlOrPath) ? urlOrPath : pathToFileURL(path.resolve(urlOrPath)).toString());
+
+// Folder of a catalog entry. A catalog from the web may only point at the web (never at files on
+// this computer or network), and an https catalog only at https.
+function entryUrl(catalogUrl, entry) {
+  if (!entry.path || typeof entry.path !== 'string') throw new Error(`Template ${entry.id} has no path in the catalog.`);
+  const from = new URL(toUrl(catalogUrl));
+  const dest = new URL(entry.path.endsWith('/') ? entry.path : `${entry.path}/`, from);
+  const web = dest.protocol === 'https:' || dest.protocol === 'http:';
+  if (from.protocol !== 'file:' && (!web || (from.protocol === 'https:' && dest.protocol !== 'https:'))) {
+    throw new Error(`Refused to load template ${entry.id} from a ${dest.protocol} address.`);
+  }
+  return dest.toString();
+}
+
+// Buy links open in the browser, so only real web links are kept.
+const webLink = (url) => (/^https?:\/\//i.test(String(url || '')) ? String(url) : '');
 
 async function loadCatalog(catalogUrl) {
   if (!catalogUrl) throw new Error('No template catalog configured. Add a catalog URL in Settings.');
@@ -35,9 +51,10 @@ async function loadCatalog(catalogUrl) {
   const installed = new Set(templates.list().map((t) => t.id));
   return {
     url,
-    packs: catalog.packs.map((p) => ({
+    packs: catalog.packs.filter((p) => p && p.id).map((p) => ({
       ...p,
-      templates: (p.templates || []).map((t) => ({ ...t, installed: installed.has(t.id) })),
+      purchaseUrl: webLink(p.purchaseUrl),
+      templates: (Array.isArray(p.templates) ? p.templates : []).filter(Boolean).map((t) => ({ ...t, installed: installed.has(t.id) })),
     })),
   };
 }
@@ -54,9 +71,9 @@ function safeName(name) {
 async function installTemplate(catalogUrl, entry, { overwrite = false } = {}) {
   if (!isSafeId(entry.id)) throw new Error(`Invalid template id: ${entry.id}`);
   const dest = path.join(paths.templates(), entry.id);
-  if (fs.existsSync(dest) && !overwrite) return { id: entry.id, skipped: true };
+  if (templates.find(entry.id) && !overwrite) return { id: entry.id, skipped: true };
 
-  const base = new URL(entry.path.endsWith('/') ? entry.path : entry.path + '/', toUrl(catalogUrl)).toString();
+  const base = entryUrl(catalogUrl, entry);
   const metaRes = await http.request(new URL('template.json', base).toString());
   if (metaRes.status !== 200) throw new Error(`Template ${entry.id}: template.json not found.`);
   const meta = JSON.parse(metaRes.body.toString('utf8'));
@@ -95,7 +112,7 @@ function exportPack({ outDir, pack, templateIds }) {
   const entries = templateIds.map((id) => {
     const t = templates.get(id);
     const dest = ensureDir(path.join(outDir, 'templates', t.id));
-    for (const f of ['template.json', path.basename(t.file), t.thumbnail && path.basename(t.thumbnail)].filter(Boolean)) {
+    for (const f of ['template.json', path.basename(t.file), t.thumbPath && fs.existsSync(t.thumbPath) && path.basename(t.thumbPath)].filter(Boolean)) {
       fs.copyFileSync(path.join(t.dir, f), path.join(dest, f));
     }
     return { id: t.id, name: t.name, app: t.app, path: `templates/${t.id}/` };
@@ -134,14 +151,14 @@ function installPackFile(zipPath, { overwrite = true } = {}) {
   const manifest = entries.find((e) => e.name === 'pack.json');
   if (!manifest) throw new Error('This zip is not a PortableStudio pack (pack.json missing).');
   const pack = JSON.parse(manifest.data.toString('utf8'));
-  const byTemplate = {};
+  const byTemplate = Object.create(null); // names come from the zip: "__proto__" must be just a key
   for (const e of entries) {
     const m = e.name.match(/^templates\/([^/]+)\/([^/]+)$/);
     if (!m) continue;
-    (byTemplate[m[1]] = byTemplate[m[1]] || {})[m[2]] = e.data;
+    (byTemplate[m[1]] = byTemplate[m[1]] || Object.create(null))[m[2]] = e.data;
   }
-  const results = [];
-  for (const id of Object.keys(byTemplate)) {
+  // Check every template before installing any, so a bad pack changes nothing.
+  const checked = Object.keys(byTemplate).map((id) => {
     if (!isSafeId(id)) throw new Error(`Invalid template id in pack: ${id}`);
     const files = byTemplate[id];
     if (!files['template.json']) throw new Error(`Template ${id} has no template.json`);
@@ -149,8 +166,13 @@ function installPackFile(zipPath, { overwrite = true } = {}) {
     const file = safeName(meta.file);
     const thumb = meta.thumbnail ? safeName(meta.thumbnail) : null;
     if (!files[file]) throw new Error(`Template ${id} is missing ${file}`);
+    return { id, files, meta, file, thumb };
+  });
+
+  const results = [];
+  for (const { id, files, meta, file, thumb } of checked) {
     const dest = path.join(paths.templates(), id);
-    if (fs.existsSync(dest) && !overwrite) {
+    if (templates.find(id) && !overwrite) {
       results.push({ id, skipped: true });
       continue;
     }

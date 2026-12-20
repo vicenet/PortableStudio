@@ -1,8 +1,12 @@
-// Template library on disk: templates/<id>/{template.ai|psd, thumbnail.png, template.json}
+// Template library on disk: <id>/{template.ai|psd, thumbnail.png, template.json}, in two places: the
+// templates that ship with PortableStudio, and the user's library in Documents. A user template with
+// the same id as a built-in one replaces it.
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const { paths, readJson, writeJson, slugify, isSafeId } = require('./paths');
+
+const BUNDLED = ['essential-brand-guidelines', 'instagram-carousel', 'logo-presentation', 'sample-brand-guidelines'];
 
 function loadConfig() {
   return {
@@ -14,10 +18,11 @@ function loadConfig() {
 
 function list({ app, industry, category } = {}) {
   const dir = paths.templates();
-  if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir, { withFileTypes: true })
-    .filter((d) => d.isDirectory())
-    .map((d) => readTemplate(path.join(dir, d.name)))
+  const own = !fs.existsSync(dir) ? [] : fs.readdirSync(dir, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && isSafeId(d.name)) // skips unfinished "<id>.downloading" folders
+    .map((d) => d.name);
+  return [...new Set([...own, ...(paths.builtinTemplates() ? BUNDLED : [])])]
+    .map(find)
     .filter((t) => t && (!app || t.app === app) && matches(t, industry, category))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -27,6 +32,8 @@ function readTemplate(dir) {
   if (!fs.existsSync(metaFile)) return null;
   try {
     const meta = readJson(metaFile);
+    meta.id = path.basename(dir); // the folder is what get() looks up, even if it was copied by hand
+    meta.name = String(meta.name || meta.id);
     meta.dir = dir;
     meta.filePath = path.join(dir, path.basename(meta.file));
     meta.thumbPath = meta.thumbnail ? path.join(dir, path.basename(meta.thumbnail)) : null;
@@ -37,9 +44,52 @@ function readTemplate(dir) {
   }
 }
 
+function find(id) {
+  const own = readTemplate(path.join(paths.templates(), id));
+  if (own) return { ...own, builtin: false };
+  const shipped = paths.builtinTemplates() && BUNDLED.includes(id) && readTemplate(path.join(paths.builtinTemplates(), id));
+  return shipped ? { ...shipped, builtin: true } : null;
+}
+
+// Moves templates that versions before 0.4 saved inside the extension folder to the library.
+// Returns the ids moved. Skipped in a source checkout, where that folder is the project's own.
+function migrateOld() {
+  const from = paths.builtinTemplates();
+  if (!from || !fs.existsSync(from) || fs.existsSync(path.join(from, '..', '.git'))) return [];
+  const moved = [];
+  for (const d of fs.readdirSync(from, { withFileTypes: true })) {
+    if (!d.isDirectory() || !isSafeId(d.name) || BUNDLED.includes(d.name) || !readTemplate(path.join(from, d.name))) continue;
+    const dest = path.join(paths.templates(), d.name);
+    if (fs.existsSync(dest)) continue;
+    copyDir(path.join(from, d.name), dest);
+    fs.rmSync(path.join(from, d.name), { recursive: true, force: true });
+    moved.push(d.name);
+  }
+  return moved;
+}
+
+// Template folders are flat. Copied under a temporary name so a half-finished copy is never used.
+function copyDir(src, dest) {
+  const tmp = `${dest}.copying`;
+  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.mkdirSync(tmp, { recursive: true });
+  for (const f of fs.readdirSync(src, { withFileTypes: true })) {
+    if (f.isFile()) fs.copyFileSync(path.join(src, f.name), path.join(tmp, f.name));
+  }
+  fs.renameSync(tmp, dest);
+}
+
+// The template to open for editing: a built-in one is copied to the library first.
+function editable(id) {
+  const t = get(id);
+  if (!t.builtin) return t;
+  copyDir(t.dir, path.join(paths.templates(), id));
+  return get(id);
+}
+
 function get(id) {
   if (!isSafeId(id)) throw new Error(`Invalid template id: ${id}`);
-  const t = readTemplate(path.join(paths.templates(), id));
+  const t = find(id);
   if (!t) throw new Error(`Template not found: ${id}`);
   return t;
 }
@@ -54,7 +104,7 @@ function matches(t, industry, category) {
 function createSlot(name, ext) {
   const base = slugify(name) || 'template';
   let id = base;
-  for (let n = 2; fs.existsSync(path.join(paths.templates(), id)); n++) id = `${base}-${n}`;
+  for (let n = 2; BUNDLED.includes(id) || fs.existsSync(path.join(paths.templates(), id)); n++) id = `${base}-${n}`;
   const dir = path.join(paths.templates(), id);
   fs.mkdirSync(dir, { recursive: true });
   return { id, dir, file: path.join(dir, 'template' + ext), thumb: path.join(dir, 'thumbnail.png') };
@@ -82,6 +132,14 @@ function writeMeta(slot, fields, scan) {
   return meta;
 }
 
+// Deletes a template from the library. Deleting an edited built-in template restores the original.
+function remove(id) {
+  const t = get(id);
+  if (t.builtin) throw new Error('Built-in templates can\'t be deleted.');
+  fs.rmSync(t.dir, { recursive: true, force: true });
+  return true;
+}
+
 function removeSlot(slot) {
   fs.rmSync(slot.dir, { recursive: true, force: true });
 }
@@ -95,4 +153,4 @@ function publicView(t) {
   };
 }
 
-module.exports = { loadConfig, list, get, matches, createSlot, writeMeta, removeSlot, publicView };
+module.exports = { BUNDLED, loadConfig, list, get, find, editable, migrateOld, matches, createSlot, writeMeta, remove, removeSlot, publicView };

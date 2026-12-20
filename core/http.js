@@ -48,6 +48,9 @@ function request(url, { method = 'GET', headers = {}, body = null, redirects = 3
       }
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
+      // A connection lost part-way never reaches 'end'.
+      res.on('aborted', () => reject(new Error(`Connection lost while downloading ${url}`)));
+      res.on('error', reject);
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
     });
     req.on('timeout', () => req.destroy(new Error(`Request timed out: ${url}`)));

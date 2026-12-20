@@ -7,7 +7,8 @@ pass contrast checks, then generate the guidelines and a 5-slide Instagram carou
 ## Setup
 
 1. Install Node.js 18 or later.
-2. In the project folder run `npm install`. This only needs doing once.
+2. Only if you run PortableStudio from source: run `npm install` once in the project folder. Installed
+   copies already include everything.
 3. Add the server to your MCP client. **Settings > MCP > Copy config** in the panel gives you this with
    the right path:
 
@@ -37,19 +38,22 @@ pass contrast checks, then generate the guidelines and a 5-slide Instagram carou
 | `list_templates` | | Templates, filterable by app, industry, type |
 | `list_brands`, `get_brand` | | Read saved brands |
 | `save_brand` | | Create a brand, or update the fields you pass |
+| `duplicate_brand` | | Copy a brand to a new profile |
 | `delete_brand` | | Delete a saved brand |
 | `write_brand_copy` | | Copy from Claude (`source: "ai"`) or industry starter copy |
-| `color_report` | | Tints, shades, CMYK, WCAG contrast |
+| `color_report` | | Tints, shades, CMYK, WCAG contrast, readable text shades |
+| `export_design_tokens` | | CSS, SCSS, Tailwind, JSON and .ase files of the brand |
 | `extract_palette_from_logo` | Illustrator or Photoshop | Colours from a logo image |
 | `generate` | the template's app | Fill templates, export PDF/PNG and per-page PNGs |
 | `export_logo_kit` | Illustrator | Logo formats, colour versions, favicons, social images |
+| `draw_logo_grid` | Illustrator | Construction grid on the selected logo |
 | `list_template_packs`, `install_template_pack` | | Browse and install packs |
 
 Every tool declares all four MCP hints (`readOnlyHint`, `destructiveHint`, `idempotentHint`,
 `openWorldHint`) so your client can ask before anything that changes or deletes data. Only
 `write_brand_copy`, `list_template_packs` and `install_template_pack` reach the internet. `save_brand`,
 `delete_brand`, `write_brand_copy` (when saving) and `install_template_pack` (when overwriting) can
-replace existing data. `generate` and `export_logo_kit` always write into a new timestamped folder.
+replace existing data. `generate`, `export_logo_kit` and `export_design_tokens` always write into a new timestamped folder.
 
 `write_brand_copy` with `source: "ai"` uses the Anthropic API key from PortableStudio Settings, or the
 `ANTHROPIC_API_KEY` environment variable of the MCP server.

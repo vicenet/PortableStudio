@@ -28,7 +28,7 @@ const Host = (() => {
   }
 
   function extensionRoot() {
-    const url = decodeURI(cep.getSystemPath('extension'));
+    const url = decodeURIComponent(cep.getSystemPath('extension'));
     // Windows: file:///D:/x -> D:/x   macOS: file:///Users/x -> /Users/x
     return process.platform === 'win32' ? url.replace(/^file:\/{3}/, '') : url.replace(/^file:\/{2}/, '');
   }
@@ -85,5 +85,5 @@ const Host = (() => {
     ta.remove();
   }
 
-  return { info, init, call, chooseFile, chooseFolder, revealFolder, node, core, copyText };
+  return { info, init, call, evalRaw, chooseFile, chooseFolder, revealFolder, node, core, copyText };
 })();

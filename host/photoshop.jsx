@@ -233,7 +233,9 @@
                 if (layer.typename !== 'ArtLayer') continue;
                 var tag = B.parseTag(layer.name);
                 try {
-                    if (layer.kind == LayerKind.TEXT) {
+                    if (tag && B.isAssetKey(tag.key)) {
+                        applyAsset(doc, layer, tag, brand, report); // any layer, text included
+                    } else if (layer.kind == LayerKind.TEXT) {
                         applyText(layer, tag, values, brand, report);
                     } else if (!tag) {
                         continue;
@@ -247,8 +249,6 @@
                         }
                         applyFillColor(doc, layer, hex);
                         U.addUnique(report.colors, [role]);
-                    } else if (B.isAssetKey(tag.key)) {
-                        applyAsset(doc, layer, tag, brand, report);
                     }
                 } catch (e) {
                     report.warnings.push('Could not update layer "' + layer.name + '": ' + e.message);

@@ -18,6 +18,7 @@ const templates = require('../core/templates');
 const color = require('../core/color');
 const copy = require('../core/copy');
 const packs = require('../core/packs');
+const tokens = require('../core/tokens');
 const pkg = require('../package.json');
 
 // ---------- local API client ----------
@@ -79,7 +80,7 @@ const brandRef = {
 
 const brandShape = {
   id: z.string().optional().describe('Existing brand id to update. Omit to create a new brand.'),
-  name: z.string().describe('Brand name.'),
+  name: z.string().optional().describe('Brand name. Required for a new brand.'),
   tagline: z.string().optional(),
   industry: z.string().optional().describe('Industry id from list_industries, e.g. "restaurant".'),
   website: z.string().optional(),
@@ -98,7 +99,23 @@ const brandShape = {
     mark: z.string().optional(),
     full: z.string().optional(),
     type: z.string().optional(),
-  }).optional().describe('Absolute paths to logo files (SVG/AI best for Illustrator, PNG for Photoshop).'),
+    markWhite: z.string().optional(),
+    fullWhite: z.string().optional(),
+    markBlack: z.string().optional(),
+    fullBlack: z.string().optional(),
+  }).optional().describe('Absolute paths to logo files (SVG/AI best for Illustrator, PNG for Photoshop). ' +
+    'The White/Black ones are optional one-colour artwork.'),
+  images: z.record(z.string(), z.string()).optional().describe('Absolute paths to photos, e.g. {"photo1":"C:/photos/cafe.jpg"}. Templates use photo1 to photo4.'),
+  copy: z.object({
+    headline: z.string().optional(),
+    subheadline: z.string().optional(),
+    about: z.string().optional(),
+    mission: z.string().optional(),
+    voice: z.string().optional(),
+    cta: z.string().optional(),
+    values: z.array(z.string()).optional(),
+    slides: z.array(z.object({ title: z.string(), body: z.string() })).optional(),
+  }).optional().describe('Brand copy you wrote yourself. write_brand_copy can write it instead.'),
 };
 
 // Every tool declares all four hints explicitly so hosts can warn before anything that writes,
@@ -171,6 +188,13 @@ function createServer({ request = apiRequest } = {}) {
     annotations: hints(false, true, false, false),
   }, tool((a) => (a.id ? brands.update(a.id, a) : brands.save(a))));
 
+  server.registerTool('duplicate_brand', {
+    title: 'Duplicate brand',
+    description: 'Copies a saved brand to a new profile, e.g. for a sub-brand or a variation.',
+    inputSchema: { id: z.string(), name: z.string().optional().describe('Name of the new brand (default "<name> copy").') },
+    annotations: hints(false, false, false, false),
+  }, tool((a) => brands.duplicate(a.id, a.name)));
+
   server.registerTool('delete_brand', {
     title: 'Delete brand',
     description: 'Permanently deletes a saved brand profile. Generated files are not affected.',
@@ -182,7 +206,7 @@ function createServer({ request = apiRequest } = {}) {
     title: 'Write brand copy',
     description: 'Writes headline, about, mission, values, tone of voice, call to action and carousel slides. ' +
       'source "ai" uses Claude (needs an Anthropic API key in PortableStudio settings or ANTHROPIC_API_KEY); ' +
-      '"industry" uses the built-in starter copy for the brand\'s industry. Set save to store it on the brand.',
+      '"industry" uses the built-in starter copy for the brand\'s industry. Set save to store it on a saved brand (needs its id).',
     inputSchema: {
       ...brandRef,
       brief: z.string().optional().describe('Positioning, audience, tone or anything the copy should reflect.'),
@@ -193,16 +217,17 @@ function createServer({ request = apiRequest } = {}) {
     annotations: hints(false, true, false, true),
   }, tool(async (a) => {
     const brand = brands.resolve(a);
+    if (a.save) brands.requireSaved(brand);
     const result = a.source === 'industry'
       ? copy.industryCopy(brand)
       : await copy.generateCopy(brand, { brief: a.brief || '', slides: a.slides || 5 });
-    if (a.save && brand.id) brands.save({ ...brand, copy: result });
+    if (a.save) brands.update(brand.id, { copy: result });
     return result;
   }));
 
   server.registerTool('color_report', {
     title: 'Colour report',
-    description: 'For each brand colour: HEX/RGB/CMYK, tints and shades, and WCAG contrast against white, black and the other brand colours.',
+    description: 'For each brand colour: HEX/RGB/CMYK, tints and shades, WCAG contrast against white, black and the other brand colours, and the closest shade that is readable as text.',
     inputSchema: {
       ...brandRef,
       colors: z.record(z.string(), z.string()).optional().describe('e.g. {"primary":"#E4572E","secondary":"#29335C"}'),
@@ -262,6 +287,14 @@ function createServer({ request = apiRequest } = {}) {
     annotations: hints(false, false, false, false),
   }, tool((a) => request('illustrator', 'POST', '/v1/logo-kit', { brand: brands.resolve(a) })));
 
+  server.registerTool('export_design_tokens', {
+    title: 'Export design tokens',
+    description: 'Saves the brand colours (with tints, shades and text-safe versions) and fonts as CSS variables, SCSS, ' +
+      'Tailwind CSS v4 theme, design tokens JSON and Adobe swatches (.ase) in Documents/PortableStudio/Output. Needs no Adobe app.',
+    inputSchema: brandRef,
+    annotations: hints(false, false, false, false),
+  }, tool((a) => tokens.exportTokens({ brand: brands.resolve(a) })));
+
   server.registerTool('draw_logo_grid', {
     title: 'Draw logo construction grid',
     description: 'Draws a construction grid (outlines, anchor points, handles, circles, optional gridlines and clearspace) ' +
@@ -293,6 +326,7 @@ function createServer({ request = apiRequest } = {}) {
 
 async function main() {
   settings.ensureApiToken();
+  try { templates.migrateOld(); } catch (e) { console.error('Could not move older templates:', e.message); }
   await createServer().connect(new StdioServerTransport());
 }
 
